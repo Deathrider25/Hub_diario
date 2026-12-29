@@ -1,0 +1,1481 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#10b981" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Hub Diário" />
+  <link rel="manifest" href="./manifest.json" />
+  <title>Hub Diário — v3.0 (Base Jardim Urbano)</title>
+  <!--
+    ╔════════════════════════════════════════════════════════════════╗
+    ║  HUB DIÁRIO — v3.0 (Nova Base Padrão)                          ║
+    ║  Base Jardim Urbano • PWA • IndexedDB • Módulos isolados       ║
+    ╠════════════════════════════════════════════════════════════════╣
+    ║  Etapas aplicadas:                                             ║
+    ║   ✔ Etapa 1 — validação de fronteira + bloqueio IDB            ║
+    ║   ✔ Etapa 2 — UX + performance                                 ║
+    ║   ✔ Etapa 3.1 — State facade (getters/setters)                 ║
+    ║   ✔ Etapa 3.3 — testes (ver tests.html)                        ║
+    ║   ✔ Etapa 4 — PWA (manifest.json, sw.js)                       ║
+    ╠════════════════════════════════════════════════════════════════╣
+    ║  Estrutura do código (use Ctrl+F para navegar):                ║
+    ║   SEÇÃO 1  — Constantes                                        ║
+    ║   SEÇÃO 2  — Estado global + State facade                      ║
+    ║   SEÇÃO 3  — Helpers utilitários                               ║
+    ║   SEÇÃO 4  — Validação de fronteira (Etapa 1)                  ║
+    ║   SEÇÃO 5  — Helpers Etapa 2 (debounce, moduleExists)          ║
+    ║   SEÇÃO 6  — Persistência (IndexedDB)                          ║
+    ║   SEÇÃO 7  — Modais, toast, drawer                             ║
+    ║   SEÇÃO 8  — Preferências (localStorage)                       ║
+    ║   SEÇÃO 9  — Navegação (tab, module, drawer)                   ║
+    ║   SEÇÃO 10 — Renderização                                      ║
+    ║   SEÇÃO 11 — Editar / criar módulo                             ║
+    ║   SEÇÃO 12 — Eventos                                           ║
+    ║   SEÇÃO 13 — Boot + Service Worker                             ║
+    ╚════════════════════════════════════════════════════════════════╝
+  -->
+  <style>
+    /* ============ RESET E BASE ============ */
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body { height: 100%; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg); color: var(--text); line-height: 1.45; overflow: hidden;
+    }
+    button, a, input, select, textarea, summary { touch-action: manipulation; font-family: inherit; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+    }
+
+    /* ============ TEMAS ============ */
+    :root {
+      --bg: #f6faf7; --header-bg: rgba(255,255,255,.94); --sidebar-bg: #fff;
+      --surface: #fff; --surface-2: #eff6f2; --surface-hover: #e4efe9;
+      --text: #0f172a; --text-soft: #475569; --text-muted: #64748b;
+      --brand-50: #eefbf4; --brand-100: #d6f5e3; --brand-500: #19b56b;
+      --brand-600: #109a59; --brand-700: #0c7a47; --accent-soft: rgba(25,181,107,.12);
+      --amber: #b45309; --amber-soft: rgba(217,119,6,.12);
+      --blue: #0369a1; --blue-soft: rgba(2,132,199,.12);
+      --danger: #be123c; --danger-soft: rgba(225,29,72,.1);
+      --border: #e2ece6; --border-strong: #c8dcd0;
+      --shadow-card: 0 6px 24px -12px rgba(15,23,42,.08);
+      --shadow-fab: 0 10px 25px -5px rgba(25,181,107,.45);
+      --radius-lg: 20px; --radius-md: 14px; --radius-sm: 10px;
+      --sidebar-w: 256px; --header-h: 62px;
+    }
+    html.dark {
+      --bg: #0b120e; --header-bg: rgba(17,26,21,.94); --sidebar-bg: #101914;
+      --surface: #111a15; --surface-2: #16221b; --surface-hover: #1d2c23;
+      --text: #f1f5f9; --text-soft: #94a3b8; --text-muted: #6b7e73;
+      --brand-50: rgba(16,185,129,.12); --brand-100: rgba(16,185,129,.22);
+      --brand-500: #19b56b; --brand-600: #34d399; --brand-700: #0c7a47;
+      --accent-soft: rgba(25,181,107,.16);
+      --amber: #fbbf24; --amber-soft: rgba(251,191,36,.14);
+      --blue: #38bdf8; --blue-soft: rgba(56,189,248,.14);
+      --danger: #fb7185; --danger-soft: rgba(244,63,94,.14);
+      --border: rgba(16,185,129,.15); --border-strong: rgba(52,211,153,.34);
+      --shadow-card: 0 10px 28px -14px rgba(0,0,0,.55);
+      --shadow-fab: 0 10px 25px -5px rgba(25,181,107,.5);
+    }
+
+    /* ============ ANIMAÇÕES ============ */
+    @keyframes fastFadeUp { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes juModalFadeIn { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes juModalPopIn { from { opacity: 0; transform: translate3d(0,10px,0) scale(.985); } to { opacity: 1; transform: translate3d(0,0,0) scale(1); } }
+    @keyframes pulseSave { 0%,100% { opacity: .3; transform: scale(.9); } 50% { opacity: 1; transform: scale(1.1); } }
+
+    /* ============ LAYOUT PRINCIPAL ============ */
+    .app-shell { display: flex; height: 100vh; height: 100dvh; width: 100%; overflow: hidden; }
+    .sidebar {
+      width: var(--sidebar-w); flex-shrink: 0; background: var(--sidebar-bg);
+      border-right: 1px solid var(--border); display: flex; flex-direction: column;
+      height: 100%; z-index: 40; transition: transform 180ms ease;
+    }
+    .sidebar-brand {
+      height: var(--header-h); padding: 0 14px; display: flex; align-items: center;
+      gap: 10px; border-bottom: 1px solid var(--border); flex-shrink: 0;
+    }
+    .logo-mark {
+      width: 36px; height: 36px; border-radius: 999px;
+      background: linear-gradient(135deg, #19b56b, #0c7a47); color: #fff;
+      display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+      box-shadow: 0 4px 12px rgba(25,181,107,.32);
+    }
+    .brand-name { font-size: .96rem; font-weight: 800; letter-spacing: -.02em; }
+    .brand-ver { font-size: .67rem; color: var(--text-soft); font-weight: 600; }
+    .sidebar-scroll { flex: 1; overflow-y: auto; padding: 10px 10px 14px; display: flex; flex-direction: column; gap: 3px; }
+    .side-group-label { font-size: .65rem; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); padding: 10px 10px 4px; }
+    .side-item {
+      width: 100%; min-height: 44px; padding: 7px 10px; border-radius: 12px;
+      border: 1px solid transparent; background: transparent; color: var(--text-soft);
+      display: flex; align-items: center; gap: 10px; text-align: left; cursor: pointer;
+      font-size: .85rem; font-weight: 600;
+    }
+    .side-item:hover { background: var(--surface-2); color: var(--text); }
+    .side-item.active { background: var(--brand-50); color: var(--brand-600); border-color: var(--border); font-weight: 700; }
+    .side-icon { width: 28px; height: 28px; border-radius: 9px; background: var(--surface-2); display: inline-flex; align-items: center; justify-content: center; font-size: .95rem; flex-shrink: 0; }
+    .side-item.active .side-icon { background: var(--accent-soft); }
+    .side-text { min-width: 0; flex: 1; }
+    .side-title { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .side-sub { display: block; font-size: .65rem; color: var(--text-muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .side-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--blue); flex-shrink: 0; }
+    .side-dot.ativo { background: var(--brand-500); }
+    .side-dot.editavel { background: var(--amber); }
+    .sidebar-footer { padding: 10px 10px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px; }
+    .drawer-backdrop { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.58); z-index: 35; }
+    .drawer-backdrop.open { display: block; }
+
+    /* ============ TOPBAR ============ */
+    .main-col { flex: 1; min-width: 0; display: flex; flex-direction: column; height: 100%; overflow: hidden; }
+    .topbar {
+      height: var(--header-h); flex-shrink: 0; background: var(--header-bg);
+      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border); padding: 0 14px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .topbar-left { display: flex; align-items: center; gap: 9px; min-width: 0; }
+    .menu-btn, .back-btn {
+      min-height: 40px; border-radius: 999px; border: 1px solid var(--border);
+      background: var(--surface-2); color: var(--text); display: inline-flex;
+      align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0;
+    }
+    .menu-btn { width: 40px; display: none; }
+    .back-btn { padding: 0 12px; gap: 4px; font-size: .76rem; font-weight: 700; display: none; }
+    .back-btn.show { display: inline-flex; }
+    .top-titles { min-width: 0; }
+    .top-titles h1 { font-size: 1.02rem; font-weight: 800; letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .top-titles p { font-size: .7rem; color: var(--text-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .topbar-right { display: flex; align-items: center; gap: 7px; flex-shrink: 0; }
+    .icon-btn {
+      width: 40px; height: 40px; border-radius: 999px; border: 1px solid var(--border);
+      background: var(--surface-2); color: var(--text); display: inline-flex;
+      align-items: center; justify-content: center; cursor: pointer;
+    }
+    .icon-btn:hover { background: var(--surface-hover); }
+    .pill-btn {
+      min-height: 38px; padding: 0 12px; border-radius: 999px;
+      border: 1px solid var(--border); background: var(--brand-50);
+      color: var(--brand-600); font-size: .75rem; font-weight: 700;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 5px; text-decoration: none;
+    }
+
+    /* ============ INDICADOR DE SAVING ============ */
+    .saving-indicator {
+      width: 8px; height: 8px; border-radius: 50%; background: var(--brand-500);
+      animation: pulseSave 1s ease-in-out infinite; display: none;
+    }
+    .saving-indicator.show { display: inline-block; }
+
+    /* ============ CONTEÚDO ============ */
+    .content-scroll { flex: 1; overflow-y: auto; padding: 16px 16px calc(92px + env(safe-area-inset-bottom)); }
+    .content-inner { max-width: 960px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+    .tab-panel { display: none; flex-direction: column; gap: 14px; animation: fastFadeUp 140ms ease-out; }
+    .tab-panel.active { display: flex; }
+
+    /* ============ MÓDULO STAGE ============ */
+    .module-stage { display: none; flex: 1; flex-direction: column; min-height: 0; height: calc(100% - var(--header-h)); }
+    .module-stage.active { display: flex; }
+    .module-frame { flex: 1; width: 100%; border: none; background: var(--bg); }
+    .module-empty { flex: 1; display: flex; align-items: center; justify-content: center; padding: 20px; overflow-y: auto; }
+    .empty-card {
+      width: 100%; max-width: 480px; background: var(--surface);
+      border: 1px solid var(--border); border-radius: var(--radius-lg);
+      padding: 22px; box-shadow: var(--shadow-card);
+      display: flex; flex-direction: column; gap: 12px;
+    }
+
+    /* ============ BUSCA + FILTRO ============ */
+    .search-row { display: flex; align-items: center; gap: 8px; }
+    .search-box {
+      flex: 1; min-height: 48px; display: flex; align-items: center; gap: 9px;
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 16px; padding: 0 12px; box-shadow: var(--shadow-card);
+    }
+    .search-box:focus-within { border-color: var(--brand-500); }
+    .search-box input { width: 100%; min-width: 0; border: none; background: transparent; color: var(--text); font-size: .9rem; outline: none; min-height: 44px; }
+    .clear-btn { background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 1rem; padding: 4px; display: none; }
+    .clear-btn.show { display: inline-flex; }
+    .filter-btn {
+      width: 48px; height: 48px; border-radius: 16px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--text-soft);
+      display: inline-flex; align-items: center; justify-content: center;
+      cursor: pointer; box-shadow: var(--shadow-card); flex-shrink: 0;
+    }
+    .filter-btn.active { background: var(--brand-50); color: var(--brand-600); border-color: var(--brand-500); }
+    .filter-chips { display: none; gap: 7px; flex-wrap: wrap; }
+    .filter-chips.open { display: flex; }
+    .chip-filter {
+      min-height: 34px; padding: 0 13px; border-radius: 999px;
+      border: 1px solid var(--border); background: var(--surface);
+      color: var(--text-soft); font-size: .76rem; font-weight: 700; cursor: pointer;
+    }
+    .chip-filter.active { background: linear-gradient(135deg, #19b56b, #0c7a47); color: #fff; border-color: transparent; }
+
+    /* ============ RESUMO RECOLHÍVEL ============ */
+    details.summary-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius-lg); box-shadow: var(--shadow-card); overflow: hidden;
+    }
+    details.summary-card summary {
+      list-style: none; cursor: pointer; padding: 13px 16px;
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; font-size: .86rem; font-weight: 700; min-height: 48px;
+    }
+    details.summary-card summary::-webkit-details-marker { display: none; }
+    .summary-body { padding: 0 16px 14px; display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 9px; }
+    .mini-stat { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 10px 12px; }
+    .mini-stat-label { font-size: .68rem; color: var(--text-soft); font-weight: 600; }
+    .mini-stat-val { font-size: 1rem; font-weight: 800; color: var(--brand-600); margin-top: 2px; word-break: break-word; }
+
+    /* ============ CARDS ============ */
+    .sec-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-top: 2px; }
+    .sec-title { font-size: .78rem; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; color: var(--text-soft); }
+    .sec-action { background: none; border: none; color: var(--brand-600); font-size: .78rem; font-weight: 700; cursor: pointer; min-height: 34px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 11px; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius-lg); padding: 14px;
+      display: flex; flex-direction: column; gap: 9px; box-shadow: var(--shadow-card);
+      contain: layout style;
+    }
+    .card:hover { border-color: var(--border-strong); }
+    .compact .card { padding: 11px 12px; gap: 7px; }
+    .card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+    .card-id-wrap { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .card-icon {
+      width: 42px; height: 42px; border-radius: 13px;
+      background: var(--brand-50); border: 1px solid var(--border);
+      display: inline-flex; align-items: center; justify-content: center;
+      font-size: 1.25rem; flex-shrink: 0;
+    }
+    .card-title { font-size: .95rem; font-weight: 800; letter-spacing: -.01em; }
+    .card-desc { font-size: .76rem; color: var(--text-soft); margin-top: 1px; }
+    .badge { font-size: .64rem; font-weight: 800; padding: 3px 8px; border-radius: 999px; text-transform: uppercase; white-space: nowrap; flex-shrink: 0; }
+    .badge.ativo { background: var(--accent-soft); color: var(--brand-600); }
+    .badge.editavel { background: var(--amber-soft); color: var(--amber); }
+    .badge.planejado { background: var(--blue-soft); color: var(--blue); }
+    .meta-box { background: var(--surface-2); border-radius: var(--radius-md); padding: 9px 11px; display: flex; flex-direction: column; gap: 4px; font-size: .73rem; }
+    .meta-row { display: flex; justify-content: space-between; gap: 8px; word-break: break-word; }
+    .meta-key { color: var(--text-muted); font-weight: 600; flex-shrink: 0; }
+    .meta-val { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; text-align: right; color: var(--text); }
+    .card-actions { display: flex; gap: 7px; margin-top: auto; }
+    .btn {
+      flex: 1; min-height: 41px; border-radius: 11px;
+      border: 1px solid var(--border); background: var(--surface-2);
+      color: var(--text); font-size: .79rem; font-weight: 700;
+      cursor: pointer; display: inline-flex; align-items: center;
+      justify-content: center; gap: 5px; padding: 0 11px;
+    }
+    .btn:hover { background: var(--surface-hover); border-color: var(--border-strong); }
+    .btn-brand { background: linear-gradient(135deg, #19b56b, #0c7a47); color: #fff; border-color: transparent; }
+    .btn-danger { background: var(--danger-soft); color: var(--danger); border-color: rgba(244,63,94,.3); }
+
+    /* ============ ABA MAIS ============ */
+    .hub-grid-2 { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+    .action-tile {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius-lg); padding: 14px;
+      display: flex; align-items: center; gap: 11px; text-align: left;
+      cursor: pointer; color: var(--text); box-shadow: var(--shadow-card); min-height: 68px;
+    }
+    .action-tile:hover { border-color: var(--brand-500); }
+    .action-tile-title { font-size: .88rem; font-weight: 800; }
+    .action-tile-sub { font-size: .72rem; color: var(--text-soft); margin-top: 1px; }
+
+    /* ============ BOTTOM NAV ============ */
+    .bottom-nav {
+      position: fixed; bottom: 0; left: var(--sidebar-w); right: 0; z-index: 25;
+      background: var(--header-bg); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+      border-top: 1px solid var(--border);
+      padding: 6px 8px calc(8px + env(safe-area-inset-bottom));
+      display: grid; grid-template-columns: repeat(5, 1fr); align-items: end;
+    }
+    .bottom-nav.hidden { display: none !important; }
+    .nav-btn {
+      background: transparent; border: none; color: var(--text-muted);
+      display: flex; flex-direction: column; align-items: center; gap: 3px;
+      padding: 4px 2px; font-size: .64rem; font-weight: 700; cursor: pointer;
+      min-height: 44px; justify-content: center;
+    }
+    .nav-btn.active { color: var(--brand-600); }
+    .fab-wrap { display: flex; flex-direction: column; align-items: center; margin-top: -26px; gap: 3px; }
+    .fab-btn {
+      width: 56px; height: 56px; border-radius: 999px;
+      background: linear-gradient(135deg, #19b56b, #0c7a47); color: #fff;
+      border: 4px solid var(--surface); box-shadow: var(--shadow-fab);
+      display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+    }
+    .fab-label { font-size: .64rem; font-weight: 800; color: var(--brand-600); line-height: 1; }
+
+    @media (max-width: 820px) {
+      .sidebar { position: fixed; top: 0; left: 0; bottom: 0; transform: translateX(-100%); box-shadow: 12px 0 40px rgba(0,0,0,.45); }
+      .sidebar.open { transform: translateX(0); }
+      .menu-btn { display: inline-flex; }
+      .bottom-nav { left: 0; }
+    }
+
+    /* ============ MODAIS ============ */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,.7);
+      display: none; align-items: center; justify-content: center;
+      padding: 14px; z-index: 80;
+    }
+    .modal-backdrop.open { display: flex; animation: juModalFadeIn 150ms ease-out both; }
+    .modal {
+      width: 100%; max-width: 520px; max-height: 90vh; overflow-y: auto;
+      background: var(--surface); border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg); padding: 18px;
+      display: flex; flex-direction: column; gap: 11px;
+      animation: juModalPopIn 190ms cubic-bezier(.22,1,.36,1) both;
+    }
+    .modal-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .modal h2 { font-size: 1.06rem; font-weight: 800; }
+    details.set-acc { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
+    details.set-acc summary {
+      list-style: none; cursor: pointer; padding: 12px 14px;
+      font-size: .85rem; font-weight: 700; display: flex;
+      justify-content: space-between; align-items: center; min-height: 46px;
+    }
+    details.set-acc summary::-webkit-details-marker { display: none; }
+    .set-body { padding: 0 14px 14px; display: flex; flex-direction: column; gap: 10px; }
+    .field { display: flex; flex-direction: column; gap: 4px; }
+    .field label { font-size: .73rem; font-weight: 700; color: var(--text-soft); }
+    .field input, .field select, .field textarea {
+      width: 100%; min-height: 42px; background: var(--surface); color: var(--text);
+      border: 1px solid var(--border); border-radius: 11px;
+      padding: 8px 11px; font-size: .86rem; outline: none;
+    }
+    .field textarea { min-height: 62px; resize: vertical; }
+    .field input:focus, .field select:focus, .field textarea:focus { border-color: var(--brand-500); }
+    .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+    @media (max-width: 480px) { .row-2 { grid-template-columns: 1fr; } }
+    .toggle-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: .82rem; font-weight: 600; min-height: 40px; }
+    .modal-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+
+    /* ============ TOAST ============ */
+    .toast {
+      position: fixed; left: 50%; bottom: calc(88px + env(safe-area-inset-bottom));
+      transform: translateX(-50%); background: var(--surface); color: var(--text);
+      border: 1px solid var(--brand-500); border-radius: 999px;
+      padding: 9px 16px; font-size: .78rem; font-weight: 700;
+      box-shadow: var(--shadow-card); z-index: 100;
+      opacity: 0; pointer-events: none; transition: opacity 150ms ease;
+      max-width: 90vw; text-align: center;
+    }
+    .toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- ============ SIDEBAR ============ -->
+    <aside class="sidebar" id="sidebar" aria-label="Menu lateral de módulos">
+      <div class="sidebar-brand">
+        <div class="logo-mark" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="7" height="7" rx="1.5"/>
+            <rect x="14" y="3" width="7" height="7" rx="1.5"/>
+            <rect x="3" y="14" width="7" height="7" rx="1.5"/>
+            <rect x="14" y="14" width="7" height="7" rx="1.5"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-name">Hub Diário</div>
+          <div class="brand-ver">v3.0 • Base Jardim Urbano</div>
+        </div>
+      </div>
+      <div class="sidebar-scroll">
+        <div class="side-group-label">Navegação</div>
+        <button type="button" class="side-item active" data-tab="inicio" aria-current="page">
+          <span class="side-icon" aria-hidden="true">🏠</span>
+          <span class="side-text"><span class="side-title">Início</span><span class="side-sub">hub_diario_db</span></span>
+        </button>
+        <div class="side-group-label">Módulos (Apps Isolados)</div>
+        <div id="sidebarModulesList" style="display:flex;flex-direction:column;gap:3px;"></div>
+        <div class="side-group-label">Central</div>
+        <button type="button" class="side-item" data-tab="mais">
+          <span class="side-icon" aria-hidden="true">🧰</span>
+          <span class="side-text"><span class="side-title">Mais / Central</span><span class="side-sub">Drive & Exportação</span></span>
+        </button>
+      </div>
+      <div class="sidebar-footer">
+        <button type="button" class="btn btn-brand" id="btnAddSide">+ Novo módulo</button>
+      </div>
+    </aside>
+
+    <div class="drawer-backdrop" id="drawerBackdrop"></div>
+
+    <!-- ============ MAIN ============ -->
+    <div class="main-col">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" class="menu-btn" id="btnMenuToggle" aria-label="Abrir menu lateral" aria-expanded="false">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+          </button>
+          <button type="button" class="back-btn" id="headerBackBtn" aria-label="Voltar para Início">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg>
+            <span>Voltar</span>
+          </button>
+          <div class="top-titles">
+            <h1 id="topTitle">Início</h1>
+            <p id="topSub">Busca, resumo e lançamento de aplicativos isolados</p>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <span class="saving-indicator" id="savingIndicator" aria-hidden="true"></span>
+          <a id="btnOpenExternal" class="pill-btn" href="#" target="_blank" rel="noopener noreferrer" style="display:none;">Aba ↗</a>
+          <button type="button" class="pill-btn" id="btnEditCurrent" style="display:none;">Editar</button>
+          <button type="button" class="icon-btn" id="btnOpenSettings" aria-label="Abrir configurações" title="Configurações">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3"/>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- ============ CONTEÚDO DAS ABAS ============ -->
+      <div class="content-scroll" id="hubTabsArea">
+        <div class="content-inner">
+          <!-- TAB INÍCIO -->
+          <section id="tab-inicio" class="tab-panel active" aria-label="Início">
+            <div class="search-row">
+              <div class="search-box">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                <input id="homeSearch" type="search" autocomplete="off" placeholder="Procurar módulo, prefixo (URB, PRG, ADB, REC) ou banco..." aria-label="Procurar app" />
+                <button type="button" id="clearSearch" class="clear-btn" aria-label="Limpar busca">×</button>
+              </div>
+              <button type="button" class="filter-btn" id="btnFilterToggle" aria-label="Filtros" aria-expanded="false" title="Filtros">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 6h16M7 12h10m-7 6h4"/></svg>
+              </button>
+            </div>
+            <div id="filterChips" class="filter-chips" role="group" aria-label="Filtrar por status">
+              <button type="button" class="chip-filter active" data-status="todos">Todos</button>
+              <button type="button" class="chip-filter" data-status="ativo">Ativos</button>
+              <button type="button" class="chip-filter" data-status="editavel">Editáveis</button>
+              <button type="button" class="chip-filter" data-status="planejado">Planejados</button>
+            </div>
+            <details class="summary-card" id="home-daily-summary">
+              <summary>
+                <span id="home-greeting-text">Resumo do Hub Diário</span>
+                <span class="meta-key" id="summaryMeta">IndexedDB</span>
+              </summary>
+              <div class="summary-body">
+                <div class="mini-stat"><div class="mini-stat-label">Módulos registrados</div><div class="mini-stat-val" id="statTotal">0</div></div>
+                <div class="mini-stat"><div class="mini-stat-label">Ativos</div><div class="mini-stat-val" id="statAtivos">0</div></div>
+                <div class="mini-stat"><div class="mini-stat-label">Pasta padrão Drive</div><div class="mini-stat-val" id="statRootFolder" style="font-size:0.82rem;">Hub_Diario/</div></div>
+              </div>
+            </details>
+            <div class="sec-head">
+              <span class="sec-title">Seus aplicativos</span>
+              <button type="button" class="sec-action" data-tab="modulos">Gerenciar</button>
+            </div>
+            <div class="grid" id="homeGrid">
+              <div class="card">
+                <div class="card-title">Carregando…</div>
+                <div class="card-desc">Lendo hub_diario_db…</div>
+              </div>
+            </div>
+          </section>
+
+          <section id="tab-modulos" class="tab-panel" aria-label="Gerenciar módulos">
+            <div class="sec-head">
+              <span class="sec-title">Todos os módulos e pastas</span>
+              <button type="button" class="sec-action" id="btnAddInTab">+ Novo módulo</button>
+            </div>
+            <div class="grid" id="allModulesGrid"></div>
+          </section>
+
+          <section id="tab-bancos" class="tab-panel" aria-label="Bancos e Drive">
+            <div class="sec-head">
+              <span class="sec-title">Databases isolados e catálogo Drive</span>
+              <button type="button" class="sec-action" id="btnDownloadCatalog">Baixar catálogo .md</button>
+            </div>
+            <div class="grid" id="bancosGrid"></div>
+          </section>
+
+          <section id="tab-mais" class="tab-panel" aria-label="Central do Hub">
+            <div class="sec-head"><span class="sec-title">Central do Hub Diário</span></div>
+            <div class="hub-grid-2">
+              <button type="button" class="action-tile" id="tileNewModule">
+                <span class="card-icon" aria-hidden="true">➕</span>
+                <div><div class="action-tile-title">Novo Módulo & Pasta</div><div class="action-tile-sub">Gera pasta mod_* e database automático</div></div>
+              </button>
+              <button type="button" class="action-tile" id="tileExportJson">
+                <span class="card-icon" aria-hidden="true">📦</span>
+                <div><div class="action-tile-title">Backup JSON do Hub</div><div class="action-tile-sub">hub_diario_config.json sem segredos</div></div>
+              </button>
+              <button type="button" class="action-tile" id="tileExportMd">
+                <span class="card-icon" aria-hidden="true">📄</span>
+                <div><div class="action-tile-title">Exportar Relatório (.md)</div><div class="action-tile-sub">Catálogo completo para o Drive</div></div>
+              </button>
+              <button type="button" class="action-tile" id="tileImportJson">
+                <span class="card-icon" aria-hidden="true">⬆️</span>
+                <div><div class="action-tile-title">Importar JSON</div><div class="action-tile-sub">Carrega no hub_diario_db (IndexedDB)</div></div>
+              </button>
+              <button type="button" class="action-tile" id="tileDriveGuide">
+                <span class="card-icon" aria-hidden="true">🗂️</span>
+                <div><div class="action-tile-title">Guia de Pastas (Drive)</div><div class="action-tile-sub">Copiar árvore padrão Autosync</div></div>
+              </button>
+              <button type="button" class="action-tile" id="tileOpenSettings">
+                <span class="card-icon" aria-hidden="true">⚙️</span>
+                <div><div class="action-tile-title">Configurações</div><div class="action-tile-sub">Tema, abertura, backup e reset</div></div>
+              </button>
+            </div>
+            <details class="summary-card" style="margin-top:4px;">
+              <summary><span>Subpastas padrão e referências ▾</span><span class="meta-key">Jardim Urbano</span></summary>
+              <div class="summary-body" id="legacyFoldersList"></div>
+            </details>
+          </section>
+        </div>
+      </div>
+
+      <!-- ============ PALCO DE MÓDULO ============ -->
+      <section class="module-stage" id="viewModule" aria-label="Aplicativo selecionado">
+        <iframe id="moduleFrame" class="module-frame" title="Aplicativo do módulo"
+                sandbox="allow-scripts allow-same-origin allow-forms allow-downloads allow-modals allow-popups"
+                style="display:none;"></iframe>
+        <div class="module-empty" id="moduleEmpty" style="display:none;">
+          <div class="empty-card">
+            <span class="card-icon" id="emptyIcon" style="width:52px;height:52px;font-size:1.6rem;" aria-hidden="true">🌿</span>
+            <div>
+              <h2 id="emptyTitle" style="font-size:1.1rem;font-weight:800;">Módulo</h2>
+              <p id="emptyDesc" style="font-size:0.82rem;color:var(--text-soft);margin-top:4px;"></p>
+            </div>
+            <div class="meta-box" id="emptyMeta"></div>
+            <div class="card-actions">
+              <button type="button" class="btn btn-brand" id="btnEmptyEdit">Configurar módulo</button>
+              <button type="button" class="btn" id="btnEmptyManifest">Manifesto JSON</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <nav class="bottom-nav" id="bottomNav" aria-label="Navegação inferior">
+        <button type="button" class="nav-btn active" data-tab="inicio" aria-label="Início" aria-current="page">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5 12 3l9 7.5V21a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1v-10.5Z"/></svg>
+          <span>Início</span>
+        </button>
+        <button type="button" class="nav-btn" data-tab="modulos" aria-label="Módulos">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+          <span>Módulos</span>
+        </button>
+        <div class="fab-wrap">
+          <button type="button" class="fab-btn" id="fabAdd" aria-label="Novo módulo">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+          <span class="fab-label">Novo</span>
+        </div>
+        <button type="button" class="nav-btn" data-tab="bancos" aria-label="Bancos">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/><path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3"/></svg>
+          <span>Bancos</span>
+        </button>
+        <button type="button" class="nav-btn" data-tab="mais" aria-label="Mais">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
+          <span>Mais</span>
+        </button>
+      </nav>
+    </div>
+  </div>
+
+  <input type="file" id="importFile" accept=".json,application/json" hidden />
+
+  <!-- ============ MODAL CONFIGURAÇÕES ============ -->
+  <div class="modal-backdrop" id="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="modal">
+      <div class="modal-head">
+        <h2 id="settingsTitle">Configurações do Hub Diário</h2>
+        <button type="button" class="icon-btn" id="btnCloseSettings" aria-label="Fechar configurações">×</button>
+      </div>
+      <details class="set-acc" open>
+        <summary><span>Aparência e navegação</span><span class="meta-key">▾</span></summary>
+        <div class="set-body">
+          <div class="toggle-row"><label for="prefDarkMode">Modo escuro (AMOLED)</label><input type="checkbox" id="prefDarkMode" /></div>
+          <div class="toggle-row"><label for="prefCompact">Cards compactos</label><input type="checkbox" id="prefCompact" /></div>
+          <div class="field">
+            <label for="prefOpenMode">Ao abrir um módulo</label>
+            <select id="prefOpenMode">
+              <option value="iframe">Abrir dentro do Hub (menu lateral visível)</option>
+              <option value="tab">Abrir em nova guia independente</option>
+            </select>
+          </div>
+        </div>
+      </details>
+      <details class="set-acc">
+        <summary><span>Google Drive e catalogação automática</span><span class="meta-key">▾</span></summary>
+        <div class="set-body">
+          <div class="field">
+            <label for="prefRootFolder">Pasta padrão no Google Drive / Autosync</label>
+            <input id="prefRootFolder" value="Hub_Diario/" />
+            <p class="action-tile-sub">Alterar aqui afeta apenas novos módulos e o catálogo exportado. Para aplicar aos existentes, edite cada módulo.</p>
+          </div>
+          <div class="field">
+            <label for="prefBackupReminder">Lembrete de backup no Drive</label>
+            <select id="prefBackupReminder">
+              <option value="semanal">Semanal</option>
+              <option value="quinzenal">A cada 15 dias</option>
+              <option value="manual">Somente manual</option>
+            </select>
+          </div>
+          <button type="button" class="btn" id="btnCopyFolderTree">Copiar estrutura de pastas (Drive)</button>
+        </div>
+      </details>
+      <details class="set-acc">
+        <summary><span>Dados, exportação e restauração</span><span class="meta-key">▾</span></summary>
+        <div class="set-body">
+          <button type="button" class="btn btn-brand" id="btnSettingsExport">Exportar hub_diario_config.json</button>
+          <button type="button" class="btn" id="btnSettingsImport">⬆️ Importar JSON</button>
+          <button type="button" class="btn" id="btnSettingsMd">Exportar catálogo (.md)</button>
+          <button type="button" class="btn btn-danger" id="btnSettingsReset">Restaurar padrão (Jardim Urbano)</button>
+          <p class="action-tile-sub" id="settingsStorageInfo">Armazenamento: hub_diario_db (IndexedDB v1) + preferências de UI em localStorage.</p>
+        </div>
+      </details>
+    </div>
+  </div>
+
+  <!-- ============ MODAL EDITAR / NOVO ============ -->
+  <div class="modal-backdrop" id="editModal" role="dialog" aria-modal="true" aria-labelledby="editModalTitle">
+    <form class="modal" id="editForm">
+      <div class="modal-head">
+        <h2 id="editModalTitle">Novo módulo</h2>
+        <button type="button" class="icon-btn" id="btnCancelEditIcon" aria-label="Fechar">×</button>
+      </div>
+      <input type="hidden" id="fOrigId" />
+      <div class="row-2">
+        <div class="field"><label for="fNome">Nome do módulo</label><input id="fNome" required placeholder="Ex.: Jardim Urbano" /></div>
+        <div class="field"><label for="fIcone">Ícone</label><input id="fIcone" maxlength="4" placeholder="Ex.: 🌿" /></div>
+      </div>
+      <div class="row-2">
+        <div class="field">
+          <label for="fStatus">Status</label>
+          <select id="fStatus">
+            <option value="editavel">Editável</option>
+            <option value="ativo">Ativo</option>
+            <option value="planejado">Planejado</option>
+          </select>
+        </div>
+        <div class="field"><label for="fPrefixos">Prefixos de ID (vírgula)</label><input id="fPrefixos" placeholder="Ex.: URB, PRG, ADB, REC" /></div>
+      </div>
+      <div class="field"><label for="fPastaDrive">Pasta do módulo no Drive (auto-gerada)</label><input id="fPastaDrive" /></div>
+      <div class="row-2">
+        <div class="field"><label for="fPastaMidia">Subpasta de mídia (auto-gerada)</label><input id="fPastaMidia" /></div>
+        <div class="field"><label for="fDatabase">Database IndexedDB próprio</label><input id="fDatabase" required /></div>
+      </div>
+      <div class="row-2">
+        <div class="field"><label for="fSchema">Schema version</label><input id="fSchema" type="number" min="1" value="1" /></div>
+        <div class="field"><label for="fPastaLegada">Pasta legada (ref. opcional)</label><input id="fPastaLegada" placeholder="Ex.: Jardim_Urbano_Midia/" /></div>
+      </div>
+      <div class="field"><label for="fEntrada">Arquivo HTML de entrada (opcional)</label><input id="fEntrada" placeholder="Ex.: mod_jardim_urbano/index.html" /></div>
+      <div class="field"><label for="fDescricao">Descrição</label><textarea id="fDescricao" placeholder="Resumo curto do módulo..."></textarea></div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-danger" id="btnDeleteInModal" style="flex:0 0 auto;margin-right:auto;display:none;">Remover</button>
+        <button type="button" class="btn" id="btnCancelEdit" style="flex:0 0 auto;">Cancelar</button>
+        <button type="submit" class="btn btn-brand" style="flex:0 0 auto;padding:0 18px;">Salvar</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- ============ MODAL CONFIRMAÇÃO ============ -->
+  <div class="modal-backdrop" id="confirmModal" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <div class="modal" style="max-width:380px;">
+      <h2 id="confirmTitle">Confirmar ação</h2>
+      <p id="confirmMessage" style="font-size:0.84rem;color:var(--text-soft);"></p>
+      <div class="modal-actions">
+        <button type="button" class="btn" id="btnConfirmCancel" style="flex:0 0 auto;">Cancelar</button>
+        <button type="button" class="btn btn-danger" id="btnConfirmOk" style="flex:0 0 auto;">Confirmar</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      /* ═══════════════════════════════════════════════════════════
+         SEÇÃO 1 — CONSTANTES
+         ═══════════════════════════════════════════════════════════ */
+      const APP_NAME = 'Hub Diário';
+      const DB_NAME = 'hub_diario_db';
+      const STORE_NAME = 'config';
+      const STATE_KEY = 'hub_diario_modulos_v1';
+      const PREFS_KEY = 'hub_diario_ui_prefs_v1';
+      const SCHEMA_VERSION = 1;
+
+      const TAB_META = {
+        inicio: { title: 'Início', sub: 'Busca, resumo e lançamento de aplicativos isolados' },
+        modulos: { title: 'Módulos', sub: 'Catálogo editável • 1 pasta + 1 database por app' },
+        bancos: { title: 'Bancos & Drive', sub: 'Isolamento IndexedDB e manifestos para importação' },
+        mais: { title: 'Mais', sub: 'Central do Hub Diário, exportação e pastas padrão' }
+      };
+
+      const DEFAULT_MODULES = [
+        {
+          id: 'jardim_urbano',
+          nome: 'Jardim Urbano',
+          icone: '🌿',
+          status: 'ativo',
+          pastaDrive: 'Hub_Diario/mod_jardim_urbano/',
+          pastaMidia: 'Hub_Diario/mod_jardim_urbano/midia/',
+          pastaMidiaLegada: 'Jardim_Urbano_Midia/',
+          database: 'jardim_urbano_db',
+          schemaVersion: 1,
+          prefixos: ['URB', 'PRG', 'ADB', 'REC'],
+          arquivoEntrada: 'mod_jardim_urbano/index.html',
+          descricao: 'Plantas, pragas, adubos, locais e receitas botânicas.'
+        }
+      ];
+
+      /* ═══════════════════════════════════════════════════════════
+         SEÇÃO 2 — ESTADO GLOBAL + STATE FACADE
+         ═══════════════════════════════════════════════════════════ */
+      let prefs = { dark: true, compact: false, openMode: 'iframe', rootFolder: 'Hub_Diario/', backupReminder: 'semanal' };
+      let modules = [];
+      let currentTab = 'inicio';
+      let currentModId = null;
+      let activeStatusFilter = 'todos';
+      let idbAvailable = true;
+      let idbFailed = false;
+      let pendingConfirm = null;
+      let toastTimer = null;
+      const focusBackMap = {};
+
+      const State = {
+        get modules() { return modules; }, set modules(v) { modules = v; },
+        get prefs() { return prefs; }, set prefs(v) { prefs = v; },
+        get currentTab() { return currentTab; }, set currentTab(v) { currentTab = v; },
+        get currentModId() { return currentModId; }, set currentModId(v) { currentModId = v; },
+        get activeStatusFilter() { return activeStatusFilter; }, set activeStatusFilter(v) { activeStatusFilter = v; },
+        get idbAvailable() { return idbAvailable; }, set idbAvailable(v) { idbAvailable = v; },
+        get idbFailed() { return idbFailed; }, set idbFailed(v) { idbFailed = v; }
+      };
+
+      /* ═══════════════════════════════════════════════════════════
+         SEÇÃO 3 — HELPERS UTILITÁRIOS
+         ═══════════════════════════════════════════════════════════ */
+      function escapeHtml(str) {
+        return String(str == null ? '' : str)
+          .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+      }
+      function slugify(str) {
+        return String(str || 'modulo').toLowerCase()
+          .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || ('mod_' + Date.now());
+      }
+      function cloneDefaults() {
+        return DEFAULT_MODULES.map(function (m) { return Object.assign({}, m, { prefixos: m.prefixos.slice() }); });
+      }
+      function statusLabel(s) {
+        if (s === 'ativo') return 'Ativo';
+        if (s === 'editavel') return 'Editável';
+        return 'Planejado';
+      }
+      function showToast(msg) {
+        const el = document.getElementById('toast');
+        el.textContent = msg;
+        el.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () {
+          el.classList.remove('show');
+          setTimeout(function () { el.textContent = ''; }, 200);
+        }, 2500);
+      }
+      function downloadFile(filename, content, mime) {
+        const blob = new Blob([content], { type: mime });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = filename;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      }
+
+      /* ═══════════════════════════════════════════════════════════
+         SEÇÃO 4 — VALIDAÇÃO DE FRONTEIRA (Etapa 1)
+         ═══════════════════════════════════════════════════════════ */
+      function isSafeUrl(u) {
+        if (!u) return false;
+        const s = String(u).trim();
+        if (s === '') return false;
+        if (s.startsWith('./') || s.startsWith('../') || s.startsWith('/')) return true;
+        try {
+          const p = new URL(s, location.href).protocol;
+          return p === 'http:' || p === 'https:';
+        } catch (e) { return false; }
+      }
+      function isSafePath(p) {
+        if (p == null) return true;
+        const s = String(p);
+        if (s === '') return true;
+        if (s.includes('..')) return false;
+        if (s.startsWith('/')) return false;
+        return /^[A-Za-z0-9_\-/.\s]+$/.test(s);
+      }
+      function validateModule(m) {
+        if (!m || typeof m !== 'object') return false;
+        if (typeof m.id !== 'string' || !m.id.trim()) return false;
+        if (typeof m.nome !== 'string' || !m.nome.trim()) return false;
+        if (!['ativo', 'editavel', 'planejado'].includes(m.status)) return false;
+        if (typeof m.database !== 'string' || !m.database.trim()) return false;
+        if (m.arquivoEntrada && !isSafeUrl(m.arquivoEntrada)) return false;
+        if (m.pastaDrive && !isSafePath(m.pastaDrive)) return false;
+        if (m.pastaMidia && !isSafePath(m.pastaMidia)) return false;
+        if (m.pastaMidiaLegada && !isSafePath(m.pastaMidiaLegada)) return false;
+        return true;
+      }
+      function dedupeIds(list) {
+        const seen = new Set();
+        return list.map(function (m) {
+          let id = m.id;
+          while (seen.has(id)) id = id + '_' + String(Date.now()).slice(-4);
+          seen.add(id);
+          return Object.assign({}, m, { id: id });
+        });
+      }
+      function safeIcon(m) {
+        return escapeHtml((m && m.icone) || '📦');
+      }
+
+      /* ═══════════════════════════════════════════════════════════
+         SEÇÃO 5 — HELPERS ETAPA 2
+         ═══════════════════════════════════════════════════════════ */
+      function debounce(fn, ms) {
+        let t;
+        return function () {
+          const args = arguments, ctx = this;
+          clearTimeout(t);
+          t = setTimeout(function () { fn.apply(ctx, args); }, ms || 150);
+        };
+      }
+      async function moduleExists(url) {
+        try {
+          const r = await fetch(url, { method: 'HEAD', cache: 'no-cache' });
+          return r.ok;
+        } catch (e) { return false; }
+      }
+
+      /* ═══════════════════════════════════════════════════════════
+         SEÇÃO 6 — PERSISTÊNCIA (IndexedDB)
+         ═══════════════════════════════════════════════════════════ */
+      function openIdb() {
+        return new Promise(function (resolve, reject) {
+          if (!('indexedDB' in window)) return reject(new Error('IndexedDB indisponível'));
+          const req = indexedDB.open(DB_NAME, SCHEMA_VERSION);
+          req.onupgradeneeded = function (e) {
+            const db = e.target.result;
+            if (!db.objectStoreNames.contains(STORE_NAME)) db.createObjectStore(STORE_NAME);
+          };
+          req.onsuccess = function () { resolve(req.result); };
+          req.onerror = function () { reject(req.error || new Error('Erro IndexedDB')); };
+        });
+      }
+      async function saveModules() {
+        const ind = document.getElementById('savingIndicator');
+        if (ind) ind.classList.add('show');
+        const payload = { schemaVersion: SCHEMA_VERSION, updatedAt: new Date().toISOString(), modules: modules };
+        try {
+          const db = await openIdb();
+          await new Promise(function (resolve, reject) {
+            const tx = db.transaction(STORE_NAME, 'readwrite');
+            tx.objectStore(STORE_NAME).put(payload, STATE_KEY);
+            tx.oncomplete = resolve;
+            tx.onerror = function () { reject(tx.error); };
+          });
+          idbAvailable = true;
+          idbFailed = false;
+        } catch (err) {
+          idbAvailable = false;
+          idbFailed = true;
+          showToast('IndexedDB indisponível — modo somente leitura. Exporte JSON.');
+          lockEditingIfNeeded();
+        } finally {
+          if (ind) setTimeout(function () { ind.classList.remove('show'); }, 400);
+        }
+      }
+      function lockEditingIfNeeded() {
+        if (!idbFailed) return;
+        ['btnAddSide', 'btnAddInTab', 'fabAdd', 'tileNewModule'].forEach(function (id) {
+          const b = document.getElementById(id);
+          if (b) { b.disabled = true; b.setAttribute('aria-disabled', 'true'); b.title = 'IndexedDB indisponível — somente leitura'; }
+        });
+        document.querySelectorAll('button[data-edit], button[data-open]').forEach(function (b) { b.disabled = true; });
+      }
+      async function loadModules() {
+        try {
+          const db = await openIdb();
+          const data = await new Promise(function (resolve, reject) {
+            const tx = db.transaction(STORE_NAME, 'readonly');
+            const req = tx.objectStore(STORE_NAME).get(STATE_KEY);
+            req.onsuccess = function () { resolve(req.result); };
+            req.onerror = function () { reject(req.error); };
+          });
+          if (data && Array.isArray(data.modules)) { modules = data.modules; return; }
+        } catch (err) { idbAvailable = false; idbFailed = true; }
+        modules = cloneDefaults();
+        if (idbAvailable) await saveModules();
+      }
+
+      /* ═══════════════════════════════════════════════════════════
+         SEÇÃO 7 — MODAIS, TOAST, DRAWER
+         ═══════════════════════════════════════════════════════════ */
+      function openModalEl(id, focusSel) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        focusBackMap[id] = document.activeElement;
+        el.classList.add('open');
+        if (focusSel) {
+          const target = el.querySelector(focusSel);
+          if (target && target.focus) setTimeout(function () { target.focus(); }, 30);
+        }
+      }
+      function closeModalEl(id) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.classList.remove('open');
+        const back = focusBackMap[id];
+        delete focusBackMap[id];
+        if (back && back.focus) back.focus();
+      }
+      function openConfirm(title, msg, onOk) {
+        document.getElementById('confirmTitle').textContent = title;
+        document.getElementById('confirmMessage').textContent = msg;
+        pendingConfirm = onOk;
+        openModalEl('confirmModal', '#btnConfirmOk');
+      }
+      function closeConfirm() { closeModalEl('confirmModal'); pendingConfirm = null; }
+      function openSettings() { openModalEl('settings-modal', '#prefDarkMode'); }
+      function closeSettings() { closeModalEl('settings-modal'); }
+      function closeEditModal() { closeModalEl('editModal'); }
+
+      function trapFocus(modalEl, e) {
+        if (e.key !== 'Tab') return;
+        const nodes = modalEl.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+        const list = Array.prototype.filter.call(nodes, function (n) { return !n.disabled && n.offsetParent !== null; });
+        if (list.length === 0) return;
+        const first = list[0], last = list[list.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+
+      document.addEventListener('keydown', function (e) {
+        const openModals = document.querySelectorAll('.modal-backdrop.open');
+        if (openModals.length === 0) return;
+        const top = openModals[openModals.length - 1];
+        const modalEl = top.querySelector('.modal');
+        if (e.key === 'Escape') {
+          if (top.id === 'confirmModal') closeConfirm();
+          else if (top.id === 'editModal') closeEditModal();
+          else if (top.id === 'settings-modal') closeSettings();
+          return;
+        }
+        if (modalEl) trapFocus(modalEl, e);
+      });
+      document.querySelectorAll('.modal-backdrop').forEach(function (bd) {
+        bd.addEventListener('click', function (e) {
+          if (e.target !== bd) return;
+          if (bd.id === 'confirmModal') closeConfirm();
+          else if (bd.id === 'editModal') closeEditModal();
+          else if (bd.id === 'settings-modal') closeSettings();
+        });
+      });
+
+      /* ═══════════════════════════════════════════════════════════
+         SEÇÃO 8 — PREFS (localStorage)
+         ═══════════════════════════════════════════════════════════ */
+      function savePrefs() {
+        document.documentElement.classList.toggle('dark', !!prefs.dark);
+        document.body.classList.toggle('compact', !!prefs.compact);
+        document.getElementById('statRootFolder').textContent = prefs.rootFolder;
+        try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch (e) {}
+      }
+      function loadPrefs() {
+        try {
+          const raw = localStorage.getItem(PREFS_KEY);
+          if (raw) prefs = Object.assign(prefs, JSON.parse(raw));
+        } catch (e) {}
+        document.getElementById('prefDarkMode').checked = !!prefs.dark;
+        document.getElementById('prefCompact').checked = !!prefs.compact;
+        document.getElementById('prefOpenMode').value = prefs.openMode || 'iframe';
+        document.getElementById('prefRootFolder').value = prefs.rootFolder || 'Hub_Diario/';
+        document.getElementById('prefBackupReminder').value = prefs.backupReminder || 'semanal';
+        savePrefs();
+      }
+
+      /* ═══════════════════════════════════════════════════════════
+         SEÇÃO 9 — NAVEGAÇÃO
+         ═══════════════════════════════════════════════════════════ */
+      function setDrawer(open) {
+        document.getElementById('sidebar').classList.toggle('open', open);
+        document.getElementById('drawerBackdrop').classList.toggle('open', open);
+        document.getElementById('btnMenuToggle').setAttribute('aria-expanded', open ? 'true' : 'false');
+      }
+      function unloadFrame() {
+        const frame = document.getElementById('moduleFrame');
+        frame.setAttribute('src', 'about:blank');
+        frame.style.display = 'none';
+      }
+      function applyAriaCurrent() {
+        document.querySelectorAll('[data-tab]').forEach(function (btn) {
+          if (btn.classList.contains('active')) btn.setAttribute('aria-current', 'page');
+          else btn.removeAttribute('aria-current');
+        });
+        document.querySelectorAll('.side-item[data-mod]').forEach(function (el) {
+          if (el.classList.contains('active')) el.setAttribute('aria-current', 'page');
+          else el.removeAttribute('aria-current');
+        });
+      }
+      function openTab(tab) {
+        if (!TAB_META[tab]) return;
+        setDrawer(false);
+        unloadFrame();
+        currentModId = null;
+        currentTab = tab;
+        document.getElementById('viewModule').classList.remove('active');
+        document.getElementById('hubTabsArea').style.display = 'block';
+        document.getElementById('bottomNav').classList.remove('hidden');
+        document.getElementById('btnOpenExternal').style.display = 'none';
+        document.getElementById('btnEditCurrent').style.display = 'none';
+        document.getElementById('headerBackBtn').classList.toggle('show', tab !== 'inicio');
+        document.querySelectorAll('.tab-panel').forEach(function (el) { el.classList.remove('active'); });
+        document.getElementById('tab-' + tab).classList.add('active');
+        document.getElementById('topTitle').textContent = TAB_META[tab].title;
+        document.getElementById('topSub').textContent = TAB_META[tab].sub;
+        document.querySelectorAll('[data-tab]').forEach(function (btn) {
+          btn.classList.toggle('active', btn.getAttribute('data-tab') === tab);
+        });
+        document.querySelectorAll('.side-item[data-mod]').forEach(function (el) { el.classList.remove('active'); });
+        applyAriaCurrent();
+      }
+      async function openModule(id) {
+        const mod = modules.find(function (m) { return m.id === id; });
+        if (!mod) return;
+        setDrawer(false);
+        const safeUrl = (mod.arquivoEntrada || '').trim();
+        const validUrl = isSafeUrl(safeUrl);
+        if (validUrl && /^https?:/.test(location.protocol)) {
+          try {
+            const sameOrigin = new URL(safeUrl, location.href).origin === location.origin;
+            if (!sameOrigin) {
+              showToast('Módulo externo bloqueado por segurança.');
+              return;
+            }
+          } catch (e) {}
+        }
+        if (prefs.openMode === 'tab' && validUrl) {
+          window.open(safeUrl, '_blank', 'noopener,noreferrer');
+          return;
+        }
+        currentModId = mod.id;
+        document.getElementById('hubTabsArea').style.display = 'none';
+        document.getElementById('bottomNav').classList.add('hidden');
+        document.getElementById('viewModule').classList.add('active');
+        document.getElementById('headerBackBtn').classList.add('show');
+        document.getElementById('btnEditCurrent').style.display = 'inline-flex';
+        document.getElementById('topTitle').textContent = (mod.icone || '📦') + ' ' + mod.nome;
+        document.getElementById('topSub').textContent = mod.database + ' (v' + (mod.schemaVersion || 1) + ') • isolado';
+
+        const frame = document.getElementById('moduleFrame');
+        const empty = document.getElementById('moduleEmpty');
+        const btnExt = document.getElementById('btnOpenExternal');
+
+        if (validUrl) {
+          const exists = await moduleExists(safeUrl);
+          if (!exists) {
+            unloadFrame();
+            btnExt.style.display = 'none';
+            empty.style.display = 'flex';
+            document.getElementById('emptyIcon').textContent = mod.icone || '📦';
+            document.getElementById('emptyTitle').textContent = mod.nome;
+            document.getElementById('emptyDesc').textContent = 'Arquivo de entrada não encontrado: ' + safeUrl;
+            document.getElementById('emptyMeta').innerHTML =
+              '<div class="meta-row"><span class="meta-key">Pasta Drive</span><span class="meta-val">' + escapeHtml(mod.pastaDrive) + '</span></div>';
+          } else {
+            empty.style.display = 'none';
+            frame.style.display = 'block';
+            frame.setAttribute('src', safeUrl);
+            btnExt.style.display = 'inline-flex';
+            btnExt.setAttribute('href', safeUrl);
+          }
+        } else {
+          unloadFrame();
+          btnExt.style.display = 'none';
+          empty.style.display = 'flex';
+          document.getElementById('emptyIcon').textContent = mod.icone || '📦';
+          document.getElementById('emptyTitle').textContent = mod.nome;
+          document.getElementById('emptyDesc').textContent = mod.descricao || 'Pasta e database prontos para receber o app deste módulo.';
+          document.getElementById('emptyMeta').innerHTML =
+            '<div class="meta-row"><span class="meta-key">Pasta Drive</span><span class="meta-val">' + escapeHtml(mod.pastaDrive) + '</span></div>' +
+            '<div class="meta-row"><span class="meta-key">Mídia</span><span class="meta-val">' + escapeHtml(mod.pastaMidia) + '</span></div>' +
+            (mod.pastaMidiaLegada ? '<div class="meta-row"><span class="meta-key">Legado</span><span class="meta-val">' + escapeHtml(mod.pastaMidiaLegada) + '</span></div>' : '') +
+            '<div class="meta-row"><span class="meta-key">Database</span><span class="meta-val">' + escapeHtml(mod.database) + ' v' + escapeHtml(mod.schemaVersion || 1) + '</span></div>';
+        }
+        document.querySelectorAll('.side-item[data-tab]').forEach(function (el) { el.classList.remove('active'); });
+        document.querySelectorAll('.side-item[data-mod]').forEach(function (el) {
+          el.classList.toggle('active', el.getAttribute('data-mod') === id);
+        });
+        applyAriaCurrent();
+      }
+
+      /* ═══════════════════════════════════════════════════════════
+         SEÇÃO 10 — RENDERIZAÇÃO
+         ═══════════════════════════════════════════════════════════ */
+      function cardHtml(m, detailed) {
+        return (
+          '<article class="card">' +
+            '<div class="card-top">' +
+              '<div class="card-id-wrap">' +
+                '<span class="card-icon" aria-hidden="true">' + safeIcon(m) + '</span>' +
+                '<div style="min-width:0;">' +
+                  '<div class="card-title">' + escapeHtml(m.nome) + '</div>' +
+                  '<div class="card-desc">' + escapeHtml(m.descricao || '') + '</div>' +
+                '</div>' +
+              '</div>' +
+              '<span class="badge ' + escapeHtml(m.status) + '">' + escapeHtml(statusLabel(m.status)) + '</span>' +
+            '</div>' +
+            (detailed ? (
+              '<div class="meta-box">' +
+                '<div class="meta-row"><span class="meta-key">Pasta</span><span class="meta-val">' + escapeHtml(m.pastaDrive) + '</span></div>' +
+                '<div class="meta-row"><span class="meta-key">Mídia</span><span class="meta-val">' + escapeHtml(m.pastaMidia) + '</span></div>' +
+                '<div class="meta-row"><span class="meta-key">Database</span><span class="meta-val">' + escapeHtml(m.database) + ' v' + escapeHtml(m.schemaVersion || 1) + '</span></div>' +
+              '</div>'
+            ) : (
+              '<div class="meta-row" style="font-size:0.72rem;color:var(--text-muted);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;">' +
+                '<span>' + escapeHtml(m.database) + '</span>' +
+                '<span>' + escapeHtml((m.prefixos || []).join(', ')) + '</span>' +
+              '</div>'
+            )) +
+            '<div class="card-actions">' +
+              '<button type="button" class="btn btn-brand" data-open="' + escapeHtml(m.id) + '">Abrir</button>' +
+              '<button type="button" class="btn" data-edit="' + escapeHtml(m.id) + '">Editar</button>' +
+            '</div>' +
+          '</article>'
+        );
+      }
+      function render() {
+        const q = document.getElementById('homeSearch').value.trim().toLowerCase();
+        document.getElementById('clearSearch').classList.toggle('show', !!q);
+        const filtered = modules.filter(function (m) {
+          if (activeStatusFilter !== 'todos' && m.status !== activeStatusFilter) return false;
+          if (!q) return true;
+          return [m.nome, m.id, m.database, m.pastaDrive, m.descricao, (m.prefixos || []).join(' ')].join(' ').toLowerCase().includes(q);
+        });
+        const ativos = modules.filter(function (m) { return m.status === 'ativo'; }).length;
+        document.getElementById('statTotal').textContent = String(modules.length);
+        document.getElementById('statAtivos').textContent = String(ativos);
+        document.getElementById('summaryMeta').textContent = modules.length + ' app' + (modules.length === 1 ? '' : 's') + ' • ' + (idbAvailable ? 'IndexedDB' : 'Sem IDB');
+        document.getElementById('settingsStorageInfo').textContent = idbAvailable
+          ? 'Modo atual: IndexedDB (' + DB_NAME + ' v' + SCHEMA_VERSION + ') para módulos • preferências de UI em localStorage.'
+          : 'IndexedDB indisponível neste navegador. Use Exportar JSON.';
+
+        document.getElementById('sidebarModulesList').innerHTML = modules.map(function (m) {
+          return (
+            '<button type="button" class="side-item' + (currentModId === m.id ? ' active' : '') + '" data-mod="' + escapeHtml(m.id) + '">' +
+              '<span class="side-icon" aria-hidden="true">' + safeIcon(m) + '</span>' +
+              '<span class="side-text"><span class="side-title">' + escapeHtml(m.nome) + '</span><span class="side-sub">' + escapeHtml(m.database) + '</span></span>' +
+              '<span class="side-dot ' + escapeHtml(m.status) + '"></span>' +
+            '</button>'
+          );
+        }).join('');
+
+        document.getElementById('homeGrid').innerHTML = filtered.length
+          ? filtered.map(function (m) { return cardHtml(m, false); }).join('')
+          : '<div class="card"><div class="card-title">Nenhum módulo encontrado</div><div class="card-desc">Ajuste a busca ou filtro.</div></div>';
+        document.getElementById('allModulesGrid').innerHTML = modules.map(function (m) { return cardHtml(m, true); }).join('');
+        document.getElementById('bancosGrid').innerHTML = modules.map(function (m) {
+          return (
+            '<article class="card">' +
+              '<div class="card-top"><div class="card-title">' + safeIcon(m) + ' ' + escapeHtml(m.database) + '</div><span class="badge ' + escapeHtml(m.status) + '">v' + escapeHtml(m.schemaVersion || 1) + '</span></div>' +
+              '<div class="meta-box">' +
+                '<div class="meta-row"><span class="meta-key">Pasta</span><span class="meta-val">' + escapeHtml(m.pastaDrive) + '</span></div>' +
+                '<div class="meta-row"><span class="meta-key">Mídia</span><span class="meta-val">' + escapeHtml(m.pastaMidia) + '</span></div>' +
+                '<div class="meta-row"><span class="meta-key">Prefixos</span><span class="meta-val">' + escapeHtml((m.prefixos || []).join(', ') || '-') + '</span></div>' +
+              '</div>' +
+              '<button type="button" class="btn" data-manifest="' + escapeHtml(m.id) + '">Baixar manifesto JSON</button>' +
+            '</article>'
+          );
+        }).join('');
+
+        const leg = modules.filter(function (m) { return m.pastaMidiaLegada; });
+        document.getElementById('legacyFoldersList').innerHTML = (leg.length
+          ? leg.map(function (m) {
+              return '<div class="mini-stat"><div class="mini-stat-label">' + escapeHtml(m.nome) + ' (Legado)</div><div class="mini-stat-val" style="font-size:0.78rem;font-family:ui-monospace,monospace;">' + escapeHtml(m.pastaMidiaLegada) + '</div></div>';
+            }).join('')
+          : '') +
+          '<div class="mini-stat"><div class="mini-stat-label">Subpastas Jardim Urbano</div><div class="mini-stat-val" style="font-size:0.78rem;font-family:ui-monospace,monospace;">plantas/ • pragas/ • adubos/ • locais/</div></div>';
+        applyAriaCurrent();
+      }
+
+      /* ═══════════════════════════════════════════════════════════
+         SEÇÃO 11 — EDITAR / NOVO MÓDULO
+         ═══════════════════════════════════════════════════════════ */
+      function autoFillPathsFromName() {
+        if (document.getElementById('fOrigId').value.trim()) return;
+        const slug = slugify(document.getElementById('fNome').value);
+        const root = (prefs.rootFolder || 'Hub_Diario/').replace(/\/+$/, '') + '/';
+        document.getElementById('fPastaDrive').value = root + 'mod_' + slug + '/';
+        document.getElementById('fPastaMidia').value = root + 'mod_' + slug + '/midia/';
+        document.getElementById('fDatabase').value = slug + '_db';
+      }
+      function openEditModal(mod) {
+        document.getElementById('editModalTitle').textContent = mod ? 'Editar módulo' : 'Novo módulo';
+        document.getElementById('fOrigId').value = mod ? mod.id : '';
+        document.getElementById('fNome').value = mod ? mod.nome : '';
+        document.getElementById('fIcone').value = mod ? (mod.icone || '') : '📦';
+        document.getElementById('fStatus').value = mod ? mod.status : 'editavel';
+        document.getElementById('fPrefixos').value = mod ? (mod.prefixos || []).join(', ') : '';
+        document.getElementById('fPastaDrive').value = mod ? mod.pastaDrive : '';
+        document.getElementById('fPastaMidia').value = mod ? mod.pastaMidia : '';
+        document.getElementById('fDatabase').value = mod ? mod.database : '';
+        document.getElementById('fSchema').value = mod ? String(mod.schemaVersion || 1) : '1';
+        document.getElementById('fPastaLegada').value = mod ? (mod.pastaMidiaLegada || '') : '';
+        document.getElementById('fEntrada').value = mod ? (mod.arquivoEntrada || '') : '';
+        document.getElementById('fDescricao').value = mod ? (mod.descricao || '') : '';
+        document.getElementById('btnDeleteInModal').style.display = mod ? 'inline-flex' : 'none';
+        if (!mod) autoFillPathsFromName();
+        openModalEl('editModal', '#fNome');
+      }
+      document.getElementById('fNome').addEventListener('input', autoFillPathsFromName);
+      document.getElementById('editForm').addEventListener('submit', async function (e) {
+        e.preventDefault();
+        const origId = document.getElementById('fOrigId').value.trim();
+        const nome = document.getElementById('fNome').value.trim();
+        const database = document.getElementById('fDatabase').value.trim();
+        if (!nome || !database) { showToast('Nome e database são obrigatórios.'); return; }
+        const item = {
+          id: origId || slugify(nome),
+          nome: nome,
+          icone: document.getElementById('fIcone').value.trim() || '📦',
+          status: document.getElementById('fStatus').value,
+          prefixos: document.getElementById('fPrefixos').value.split(',').map(function (s) { return s.trim().toUpperCase(); }).filter(Boolean),
+          pastaDrive: document.getElementById('fPastaDrive').value.trim(),
+          pastaMidia: document.getElementById('fPastaMidia').value.trim(),
+          pastaMidiaLegada: document.getElementById('fPastaLegada').value.trim(),
+          database: database,
+          schemaVersion: Math.max(1, parseInt(document.getElementById('fSchema').value, 10) || 1),
+          arquivoEntrada: document.getElementById('fEntrada').value.trim(),
+          descricao: document.getElementById('fDescricao').value.trim()
+        };
+        if (!validateModule(item)) {
+          showToast('Dados inválidos: verifique URL de entrada e caminhos.');
+          return;
+        }
+        if (origId) {
+          const i = modules.findIndex(function (m) { return m.id === origId; });
+          if (i >= 0) modules[i] = item;
+        } else {
+          if (modules.some(function (m) { return m.id === item.id; })) item.id += '_' + String(Date.now()).slice(-4);
+          modules.push(item);
+        }
+        await saveModules();
+        render();
+        if (currentModId === item.id) openModule(item.id);
+        closeEditModal();
+        showToast(origId ? 'Módulo atualizado.' : 'Módulo criado (pasta/DB auto-gerados).');
+      });
+      document.getElementById('btnDeleteInModal').addEventListener('click', function () {
+        const id = document.getElementById('fOrigId').value.trim();
+        const mod = modules.find(function (m) { return m.id === id; });
+        if (!mod) return;
+        closeEditModal();
+        openConfirm('Remover módulo', 'Remover "' + mod.nome + '" do Hub Diário? As pastas no Drive permanecem intactas.', async function () {
+          modules = modules.filter(function (m) { return m.id !== id; });
+          await saveModules();
+          render();
+          if (currentModId === id) openTab('inicio');
+          showToast('Módulo removido.');
+        });
+      });
+
+      /* ═══════════════════════════════════════════════════════════
+         SEÇÃO 12 — EVENTOS
+         ═══════════════════════════════════════════════════════════ */
+      document.body.addEventListener('click', function (e) {
+        const tabBtn = e.target.closest('[data-tab]');
+        if (tabBtn) { openTab(tabBtn.getAttribute('data-tab')); return; }
+        const modBtn = e.target.closest('[data-mod]');
+        if (modBtn) { openModule(modBtn.getAttribute('data-mod')); return; }
+        const openBtn = e.target.closest('button[data-open]');
+        if (openBtn) { openModule(openBtn.getAttribute('data-open')); return; }
+        const editBtn = e.target.closest('button[data-edit]');
+        if (editBtn) {
+          const m = modules.find(function (x) { return x.id === editBtn.getAttribute('data-edit'); });
+          if (m) openEditModal(m);
+          return;
+        }
+        const manBtn = e.target.closest('button[data-manifest]');
+        if (manBtn) {
+          const m = modules.find(function (x) { return x.id === manBtn.getAttribute('data-manifest'); });
+          if (m) exportModuleManifest(m);
+        }
+      });
+      document.getElementById('btnMenuToggle').addEventListener('click', function () { setDrawer(!document.getElementById('sidebar').classList.contains('open')); });
+      document.getElementById('drawerBackdrop').addEventListener('click', function () { setDrawer(false); });
+      document.getElementById('headerBackBtn').addEventListener('click', function () { openTab('inicio'); });
+      document.getElementById('btnAddSide').addEventListener('click', function () { setDrawer(false); openEditModal(null); });
+      document.getElementById('btnAddInTab').addEventListener('click', function () { openEditModal(null); });
+      document.getElementById('fabAdd').addEventListener('click', function () { openEditModal(null); });
+      document.getElementById('btnEditCurrent').addEventListener('click', function () {
+        const m = modules.find(function (x) { return x.id === currentModId; });
+        if (m) openEditModal(m);
+      });
+      document.getElementById('btnEmptyEdit').addEventListener('click', function () {
+        const m = modules.find(function (x) { return x.id === currentModId; });
+        if (m) openEditModal(m);
+      });
+      document.getElementById('btnEmptyManifest').addEventListener('click', function () {
+        const m = modules.find(function (x) { return x.id === currentModId; });
+        if (m) exportModuleManifest(m);
+      });
+      document.getElementById('btnCancelEdit').addEventListener('click', closeEditModal);
+      document.getElementById('btnCancelEditIcon').addEventListener('click', closeEditModal);
+      document.getElementById('btnConfirmCancel').addEventListener('click', closeConfirm);
+      document.getElementById('btnConfirmOk').addEventListener('click', async function () {
+        const fn = pendingConfirm; closeConfirm(); if (typeof fn === 'function') await fn();
+      });
+
+      document.getElementById('homeSearch').addEventListener('input', debounce(render, 150));
+      document.getElementById('clearSearch').addEventListener('click', function () { document.getElementById('homeSearch').value = ''; render(); });
+      document.getElementById('btnFilterToggle').addEventListener('click', function () {
+        const open = document.getElementById('filterChips').classList.toggle('open');
+        this.classList.toggle('active', open);
+        this.setAttribute('aria-expanded', open ? 'true' : 'false');
+      });
+      document.getElementById('filterChips').addEventListener('click', function (e) {
+        const btn = e.target.closest('.chip-filter');
+        if (!btn) return;
+        activeStatusFilter = btn.getAttribute('data-status') || 'todos';
+        document.querySelectorAll('.chip-filter').forEach(function (c) { c.classList.toggle('active', c === btn); });
+        render();
+      });
+
+      document.addEventListener('keydown', function (e) {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+          e.preventDefault();
+          const s = document.getElementById('homeSearch');
+          if (s) { s.focus(); s.select(); }
+        }
+      });
+
+      document.getElementById('btnOpenSettings').addEventListener('click', openSettings);
+      document.getElementById('tileOpenSettings').addEventListener('click', openSettings);
+      document.getElementById('btnCloseSettings').addEventListener('click', closeSettings);
+      document.getElementById('prefDarkMode').addEventListener('change', function () { prefs.dark = this.checked; savePrefs(); });
+      document.getElementById('prefCompact').addEventListener('change', function () { prefs.compact = this.checked; savePrefs(); });
+      document.getElementById('prefOpenMode').addEventListener('change', function () { prefs.openMode = this.value; savePrefs(); });
+      document.getElementById('prefRootFolder').addEventListener('change', function () {
+        prefs.rootFolder = this.value.trim() || 'Hub_Diario/';
+        savePrefs();
+        showToast('Pasta padrão atualizada. Módulos existentes não foram alterados.');
+      });
+      document.getElementById('prefBackupReminder').addEventListener('change', function () { prefs.backupReminder = this.value; savePrefs(); });
+
+      function exportConfigJson() {
+        const env = { app: APP_NAME, schemaVersion: SCHEMA_VERSION, exportedAt: new Date().toISOString(), rootFolder: prefs.rootFolder, data: { modules: modules } };
+        downloadFile('hub_diario_config.json', JSON.stringify(env, null, 2), 'application/json');
+        showToast('Exportado: hub_diario_config.json');
+      }
+      function exportMarkdownCatalog() {
+        const lines = ['# Catálogo de Módulos — Hub Diário', '', 'Pasta padrão: `' + prefs.rootFolder + '`', 'Atualizado em: ' + new Date().toLocaleDateString('pt-BR'), '', '| Módulo | Status | Database | Pasta Drive | Pasta Mídia | Prefixos |', '| --- | --- | --- | --- | --- | --- |'];
+        modules.forEach(function (m) {
+          lines.push('| ' + m.icone + ' ' + m.nome + ' | ' + statusLabel(m.status) + ' | `' + m.database + '` v' + (m.schemaVersion || 1) + ' | `' + m.pastaDrive + '` | `' + m.pastaMidia + '` | ' + (m.prefixos || []).join(', ') + ' |');
+        });
+        downloadFile('CATALOGO_HUB_DIARIO.md', lines.join('\n'), 'text/markdown');
+        showToast('Catálogo .md exportado.');
+      }
+      function exportModuleManifest(mod) {
+        const env = { moduleId: mod.id, nome: mod.nome, status: mod.status, database: mod.database, schemaVersion: mod.schemaVersion || 1, prefixos: mod.prefixos || [], pastaDrive: mod.pastaDrive, pastaMidia: mod.pastaMidia, pastaMidiaLegada: mod.pastaMidiaLegada || '', arquivoEntrada: mod.arquivoEntrada || '', exportedAt: new Date().toISOString() };
+        downloadFile('manifesto_' + mod.id + '.json', JSON.stringify(env, null, 2), 'application/json');
+        showToast('Manifesto baixado: manifesto_' + mod.id + '.json');
+      }
+      function copyFolderTree() {
+        const root = (prefs.rootFolder || 'Hub_Diario/').replace(/\/+$/, '') + '/';
+        const lines = [root, root + 'entrada_txt/', root + 'backups/'];
+        modules.forEach(function (m) {
+          lines.push(m.pastaDrive);
+          lines.push(m.pastaMidia);
+          if (m.id === 'jardim_urbano') {
+            ['plantas/', 'pragas/', 'adubos/', 'locais/'].forEach(function (sub) { lines.push(m.pastaDrive + sub); });
+          }
+        });
+        const txt = lines.join('\n');
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(txt).then(function () { showToast('Estrutura de pastas copiada.'); }).catch(function () { showToast('Não foi possível copiar.'); });
+        } else { showToast('Cópia indisponível neste navegador.'); }
+      }
+      document.getElementById('tileNewModule').addEventListener('click', function () { openEditModal(null); });
+      document.getElementById('tileExportJson').addEventListener('click', exportConfigJson);
+      document.getElementById('tileExportMd').addEventListener('click', exportMarkdownCatalog);
+      document.getElementById('btnDownloadCatalog').addEventListener('click', exportMarkdownCatalog);
+      document.getElementById('tileDriveGuide').addEventListener('click', copyFolderTree);
+      document.getElementById('btnCopyFolderTree').addEventListener('click', copyFolderTree);
+      document.getElementById('btnSettingsExport').addEventListener('click', exportConfigJson);
+      document.getElementById('btnSettingsMd').addEventListener('click', exportMarkdownCatalog);
+
+      const triggerImport = function () { document.getElementById('importFile').click(); };
+      document.getElementById('tileImportJson').addEventListener('click', triggerImport);
+      document.getElementById('btnSettingsImport').addEventListener('click', triggerImport);
+
+      document.getElementById('importFile').addEventListener('change', function (e) {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = async function () {
+          try {
+            const parsed = JSON.parse(String(reader.result));
+            const rawList = parsed && parsed.data && Array.isArray(parsed.data.modules)
+              ? parsed.data.modules
+              : (Array.isArray(parsed.modules) ? parsed.modules : null);
+            if (!rawList) throw new Error('Estrutura inválida: esperado { modules: [...] }');
+            const invalid = rawList.filter(function (m) { return !validateModule(m); });
+            if (invalid.length) {
+              const sample = invalid.slice(0, 3).map(function (m) { return (m && (m.id || m.nome)) || '(sem id)'; }).join(', ');
+              throw new Error(invalid.length + ' módulo(s) inválido(s): ' + sample);
+            }
+            modules = dedupeIds(rawList);
+            await saveModules();
+            render();
+            showToast('Importado: ' + modules.length + ' módulo(s).');
+          } catch (err) {
+            showToast('Erro: ' + (err.message || 'JSON inválido'));
+          }
+        };
+        reader.readAsText(file);
+        e.target.value = '';
+      });
+      document.getElementById('btnSettingsReset').addEventListener('click', function () {
+        closeSettings();
+        openConfirm('Restaurar padrão', 'Voltar para o módulo padrão (Jardim Urbano)?', async function () {
+          modules = cloneDefaults();
+          await saveModules();
+          render();
+          openTab('inicio');
+          showToast('Padrão restaurado (Jardim Urbano).');
+        });
+      });
+
+      /* ═══════════════════════════════════════════════════════════
+         SEÇÃO 13 — BOOT + SERVICE WORKER
+         ═══════════════════════════════════════════════════════════ */
+      loadPrefs();
+      loadModules().then(function () {
+        render();
+        openTab('inicio');
+        lockEditingIfNeeded();
+      }).catch(function (err) {
+        document.getElementById('homeGrid').innerHTML =
+          '<div class="card"><div class="card-title">Erro ao carregar</div>' +
+          '<div class="card-desc">' + escapeHtml(err.message || 'Falha desconhecida') + '</div></div>';
+      });
+      if ('serviceWorker' in navigator && /^https?:/.test(location.protocol)) {
+        window.addEventListener('load', function () {
+          navigator.serviceWorker.register('./sw.js').catch(function () {});
+        });
+      }
+    })();
+  </script>
+</body>
+</html>
